@@ -192,6 +192,111 @@ def treat_to_fund() -> dict[str, Any]:
     return {"total": len(chains), "chains": chains}
 
 
+@router.get("/cross/section-adoption")
+def section_adoption_trace(project: str | None = Query(default=None), section: str | None = Query(default=None)) -> dict[str, Any]:
+    """工程+标段维度的评审采用链路：采用表、逐部分开工资格、意见版本与撤回历史。
+
+    工程列表与评审工作台按工程和标段关联；原因逐标段可见。
+    """
+    from app.services.section_review_adoption import evaluate_section
+
+    adoption_rows = store.rows("section_review_adoption")
+    if project:
+        adoption_rows = [row for row in adoption_rows if str(row.get("工程编号")) == project]
+    if section:
+        adoption_rows = [row for row in adoption_rows if str(row.get("标段编号")) == section]
+
+    # 同一工程+标段可能有多张采用表（撤回后重新核定会发新表），
+    # 工作台按工程+标段关联，每组以最新一张为代表，历史表附在后面。
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in adoption_rows:
+        groups.setdefault((str(row.get("工程编号")), str(row.get("标段编号"))), []).append(row)
+
+    items: list[dict[str, Any]] = []
+    for (project_code, section_code), group in groups.items():
+        group.sort(key=lambda row: row["id"])
+        adoption = group[-1]
+        eligible, parts, reasons = evaluate_section(adoption)
+        # 同工程+同标段的全部意见（跨标段意见不进入该标段视图）。
+        opinions = [
+            row for row in store.rows("expert_review")
+            if str(row.get("工程编号")) == project_code
+            and str(row.get("标段编号")) == section_code
+        ]
+        treat = next(
+            (row for row in store.rows("engineering_treat")
+             if str(row.get("工程编号")) == project_code
+             and str(row.get("标段编号")) == section_code),
+            None,
+        )
+        items.append({
+            "工程编号": project_code,
+            "工程名称": adoption.get("工程名称"),
+            "标段编号": section_code,
+            "关联隐患点": adoption.get("关联隐患点"),
+            "采用表编号": f"section_review_adoption-{adoption['id']}",
+            "采用表状态": adoption.get("status"),
+            "采用意见编号": adoption.get("采用意见编号"),
+            "采用版本": adoption.get("采用版本"),
+            "采用范围": adoption.get("采用范围"),
+            "失效范围": adoption.get("失效范围"),
+            "失效依据编号": adoption.get("失效依据编号"),
+            "核定结论": adoption.get("核定结论"),
+            "未通过原因": adoption.get("未通过原因"),
+            "开工资格": "可办理" if eligible else "待核",
+            "逐部分结论": parts,
+            "不通过原因": reasons,
+            "补报留痕": adoption.get("补报留痕", []),
+            "历史采用表": [
+                {
+                    "采用表编号": f"section_review_adoption-{row['id']}",
+                    "状态": row.get("status"),
+                    "采用意见编号": row.get("采用意见编号"),
+                    "采用版本": row.get("采用版本"),
+                    "失效范围": row.get("失效范围"),
+                    "核定结论": row.get("核定结论"),
+                    "未通过原因": row.get("未通过原因"),
+                }
+                for row in group
+            ],
+            "工程记录": None if treat is None else {
+                "id": treat["id"],
+                "状态": treat.get("status"),
+                "采用意见编号": treat.get("采用意见编号"),
+                "采用版本": treat.get("采用版本"),
+                "开工日期": treat.get("开工日期"),
+                "未通过原因": treat.get("未通过原因"),
+            },
+            "标段意见清单": [
+                {
+                    "意见编号": row.get("意见编号"),
+                    "意见版本": row.get("意见版本"),
+                    "意见类型": row.get("意见类型"),
+                    "状态": row.get("status"),
+                    "适用范围": row.get("适用范围"),
+                    "撤回范围": row.get("撤回范围"),
+                    "处置状态": row.get("处置状态"),
+                    "评审日期": row.get("评审日期"),
+                }
+                for row in opinions
+            ],
+        })
+    items.sort(key=lambda item: (item["工程编号"], item["标段编号"]))
+    return {"total": len(items), "items": items}
+
+
+@router.get("/cross/section-adoption/{project}/{section}")
+def section_adoption_detail(project: str, section: str) -> dict[str, Any]:
+    """单个工程+标段的采用核验详情，供工程治理开工核对与评审工作台跳转。"""
+    result = section_adoption_trace(project=project, section=section)
+    if not result["items"]:
+        raise HTTPException(
+            status_code=404,
+            detail=f"工程{project}标段{section}没有标段评审采用表，不能开工",
+        )
+    return result["items"][0]
+
+
 @router.get("/cross/warning-drill-education")
 def warning_to_drill_to_education() -> dict[str, Any]:
     """预警 → 疏散演练 → 科普宣传的主动防御链路。"""
@@ -282,9 +387,9 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
+    entry, missing, error = service.create_entry(payload.values)
     if missing:
-        return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
+        return ActionResult(ok=False, message=error or f"缺少必填字段：{'、'.join(missing)}")
     return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
 
@@ -292,4 +397,4 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
     entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok is not None, message=message, entry=entry)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)

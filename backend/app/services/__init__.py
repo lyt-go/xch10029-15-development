@@ -15,6 +15,7 @@ from app.services.relocate_record import RelocateRecordService
 from app.services.geology_survey import GeologySurveyService
 from app.services.expert_review import ExpertReviewService
 from app.services.engineering_treat import EngineeringTreatService
+from app.services.section_review_adoption import SectionReviewAdoptionService
 from app.services.fund_allocate import FundAllocateService
 from app.services.drone_survey import DroneSurveyService
 from app.services.satellite_insar import SatelliteInsarService
@@ -35,6 +36,7 @@ SERVICES: dict[str, BaseModuleService] = {
     "geology_survey": GeologySurveyService(),
     "expert_review": ExpertReviewService(),
     "engineering_treat": EngineeringTreatService(),
+    "section_review_adoption": SectionReviewAdoptionService(),
     "fund_allocate": FundAllocateService(),
     "drone_survey": DroneSurveyService(),
     "satellite_insar": SatelliteInsarService(),

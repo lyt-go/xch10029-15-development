@@ -86,6 +86,7 @@ class Store:
         hazard_point → geology_survey (关联隐患点)
         hazard_point → expert_review (关联隐患点)
         hazard_point → engineering_treat (关联隐患点)
+        hazard_point → section_review_adoption (关联隐患点)
         hazard_point → drone_survey (关联隐患点)
         hazard_point → satellite_insar (关联隐患点)
         hazard_point → public_education (关联隐患点)
@@ -107,6 +108,7 @@ class Store:
             "geology_survey": "关联隐患点",
             "expert_review": "关联隐患点",
             "engineering_treat": "关联隐患点",
+            "section_review_adoption": "关联隐患点",
             "drone_survey": "关联隐患点",
             "satellite_insar": "关联隐患点",
             "public_education": "关联隐患点",

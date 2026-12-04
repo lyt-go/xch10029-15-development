@@ -44,11 +44,14 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
-    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str], str | None]:
         with store.edit(self.MODULE):
-            return self._create_entry(values)
+            result = self._create_entry(values)
+        entry, missing = result[0], result[1]
+        error = result[2] if len(result) > 2 else None  # type: ignore[misc]
+        return entry, missing, error
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str], str | None] | tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
